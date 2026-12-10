@@ -1,0 +1,168 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isMember(familyId) {
+      return request.auth != null && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+    }
+
+    match /users/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if request.auth != null && request.auth.token.email_verified == true
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'familyId', 'role', 'createdAt', 'updatedAt'])
+        && request.resource.data.size() == 6
+        && request.resource.data.uid == userId
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 50
+        && request.resource.data.familyId is string && request.resource.data.familyId.size() <= 64
+        && request.resource.data.role in ['parent', 'child']
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.createdAt == request.time)
+          || (resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'familyId', 'role', 'updatedAt'])));
+      allow delete: if false;
+    }
+
+    match /inviteLookup/{inviteCode} {
+      allow get: if request.auth != null && request.auth.token.email_verified == true && inviteCode.size() >= 6 && inviteCode.size() <= 10;
+      allow list: if false;
+      allow create: if request.auth != null && request.auth.token.email_verified == true
+        && inviteCode.matches('^[A-Z0-9]{6,10}$')
+        && request.resource.data.keys().hasOnly(['inviteCode', 'familyId', 'familyName', 'ownerId', 'createdAt'])
+        && request.resource.data.size() == 5
+        && request.resource.data.inviteCode == inviteCode
+        && request.resource.data.familyId is string && request.resource.data.familyId.size() <= 64
+        && request.resource.data.familyName is string && request.resource.data.familyName.size() <= 60
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/families/$(request.resource.data.familyId)).data.ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if request.auth != null && request.auth.token.email_verified == true && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /families/{familyId} {
+      allow get: if isMember(familyId);
+      allow list: if false;
+      allow create: if request.auth != null && request.auth.token.email_verified == true
+        && familyId.matches('^[a-zA-Z0-9_\\-]{1,64}$')
+        && request.resource.data.keys().hasOnly(['id', 'name', 'ownerId', 'inviteCode', 'parentName', 'childName', 'dailyGoalMinutes', 'createdAt', 'updatedAt'])
+        && request.resource.data.size() == 9
+        && request.resource.data.id == familyId
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.inviteCode is string && request.resource.data.inviteCode.size() >= 6 && request.resource.data.inviteCode.size() <= 10
+        && request.resource.data.parentName is string && request.resource.data.parentName.size() <= 40
+        && request.resource.data.childName is string && request.resource.data.childName.size() <= 40
+        && request.resource.data.dailyGoalMinutes is number && request.resource.data.dailyGoalMinutes >= 10 && request.resource.data.dailyGoalMinutes <= 720
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+      allow update: if isMember(familyId)
+        && request.resource.data.keys().hasOnly(['id', 'name', 'ownerId', 'inviteCode', 'parentName', 'childName', 'dailyGoalMinutes', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.parentName is string && request.resource.data.parentName.size() <= 40
+        && request.resource.data.childName is string && request.resource.data.childName.size() <= 40
+        && request.resource.data.dailyGoalMinutes is number && request.resource.data.dailyGoalMinutes >= 10 && request.resource.data.dailyGoalMinutes <= 720
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'parentName', 'childName', 'dailyGoalMinutes', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /families/{familyId}/members/{memberId} {
+      allow get: if request.auth != null && request.auth.token.email_verified == true && (request.auth.uid == memberId || isMember(familyId));
+      allow list: if isMember(familyId) && resource.data.familyId == familyId;
+      allow create: if request.auth != null && request.auth.token.email_verified == true
+        && request.auth.uid == memberId
+        && request.resource.data.keys().hasOnly(['uid', 'familyId', 'displayName', 'role', 'inviteCode', 'joinedAt', 'updatedAt'])
+        && request.resource.data.size() == 7
+        && request.resource.data.uid == memberId && request.resource.data.familyId == familyId
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 50
+        && request.resource.data.role in ['parent', 'child']
+        && request.resource.data.inviteCode is string && request.resource.data.inviteCode.size() <= 10
+        && request.resource.data.joinedAt == request.time && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/families/$(familyId)).data.inviteCode == request.resource.data.inviteCode;
+      allow update: if isMember(familyId) && request.auth.uid == memberId
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 50
+        && request.resource.data.role in ['parent', 'child']
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt']);
+      allow delete: if request.auth != null && request.auth.token.email_verified == true && request.auth.uid == memberId
+        && get(/databases/$(database)/documents/families/$(familyId)).data.ownerId != memberId;
+    }
+
+    match /families/{familyId}/tasks/{taskId} {
+      allow get: if isMember(familyId);
+      allow list: if isMember(familyId) && resource.data.familyId == familyId;
+      allow create, update: if isMember(familyId) && taskId.size() <= 64
+        && request.resource.data.keys().hasOnly(['id', 'familyId', 'dateKey', 'title', 'subject', 'targetMinutes', 'completed', 'assignedBy', 'authorId', 'createdAt', 'updatedAt'])
+        && request.resource.data.size() == 11
+        && request.resource.data.id == taskId && request.resource.data.familyId == familyId
+        && request.resource.data.dateKey is string && request.resource.data.dateKey.size() == 10
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 120
+        && request.resource.data.subject is string && request.resource.data.subject.size() <= 10
+        && request.resource.data.targetMinutes is number && request.resource.data.targetMinutes >= 5 && request.resource.data.targetMinutes <= 360
+        && request.resource.data.completed is bool && request.resource.data.assignedBy in ['parent', 'child']
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.authorId == request.auth.uid && request.resource.data.createdAt == request.time)
+          || (resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'subject', 'targetMinutes', 'dateKey', 'completed', 'updatedAt'])));
+      allow delete: if isMember(familyId);
+    }
+
+    match /families/{familyId}/studyLogs/{logId} {
+      allow get: if isMember(familyId);
+      allow list: if isMember(familyId) && resource.data.familyId == familyId;
+      allow create, update: if isMember(familyId) && logId.size() <= 64
+        && request.resource.data.keys().hasOnly(['id', 'familyId', 'dateKey', 'subject', 'minutes', 'memo', 'recordedByRole', 'authorId', 'createdAt', 'updatedAt'])
+        && request.resource.data.size() == 10
+        && request.resource.data.id == logId && request.resource.data.familyId == familyId
+        && request.resource.data.dateKey is string && request.resource.data.dateKey.size() == 10
+        && request.resource.data.subject is string && request.resource.data.subject.size() <= 10
+        && request.resource.data.minutes is number && request.resource.data.minutes >= 1 && request.resource.data.minutes <= 600
+        && request.resource.data.memo is string && request.resource.data.memo.size() <= 200
+        && request.resource.data.recordedByRole in ['parent', 'child']
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.authorId == request.auth.uid && request.resource.data.createdAt == request.time)
+          || (resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['subject', 'minutes', 'memo', 'dateKey', 'updatedAt'])));
+      allow delete: if isMember(familyId);
+    }
+
+    match /families/{familyId}/pomodoroLogs/{pomodoroId} {
+      allow get: if isMember(familyId);
+      allow list: if isMember(familyId) && resource.data.familyId == familyId;
+      allow create: if isMember(familyId) && pomodoroId.size() <= 64
+        && request.resource.data.keys().hasOnly(['id', 'familyId', 'dateKey', 'label', 'focusMinutes', 'authorId', 'createdAt'])
+        && request.resource.data.size() == 7
+        && request.resource.data.id == pomodoroId && request.resource.data.familyId == familyId
+        && request.resource.data.dateKey is string && request.resource.data.dateKey.size() == 10
+        && request.resource.data.label is string && request.resource.data.label.size() <= 80
+        && request.resource.data.focusMinutes is number && request.resource.data.focusMinutes >= 1 && request.resource.data.focusMinutes <= 180
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isMember(familyId);
+    }
+
+    match /families/{familyId}/dayNotes/{dateKey} {
+      allow get: if isMember(familyId);
+      allow list: if isMember(familyId) && resource.data.familyId == familyId;
+      allow create, update: if isMember(familyId) && dateKey.size() == 10
+        && request.resource.data.keys().hasOnly(['dateKey', 'familyId', 'childMood', 'childReflection', 'parentPraise', 'stamp', 'updatedBy', 'createdAt', 'updatedAt'])
+        && request.resource.data.size() == 9
+        && request.resource.data.dateKey == dateKey && request.resource.data.familyId == familyId
+        && request.resource.data.childMood in ['great', 'good', 'okay', 'tired']
+        && request.resource.data.childReflection is string && request.resource.data.childReflection.size() <= 500
+        && request.resource.data.parentPraise is string && request.resource.data.parentPraise.size() <= 500
+        && request.resource.data.stamp in ['none', 'star', 'heart', 'clap', 'trophy']
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && ((resource == null && request.resource.data.createdAt == request.time)
+          || (resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childMood', 'childReflection', 'parentPraise', 'stamp', 'updatedBy', 'updatedAt'])));
+      allow delete: if false;
+    }
+  }
+}

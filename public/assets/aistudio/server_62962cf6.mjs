@@ -1,0 +1,5 @@
+import {createServer} from 'node:http';import {DatabaseSync} from 'node:sqlite';import {readFileSync,mkdirSync} from 'node:fs';import worker from './dist/server/index.mjs';
+mkdirSync('.sites-runtime',{recursive:true});const sql=new DatabaseSync('.sites-runtime/families.sqlite');sql.exec(readFileSync('drizzle/0000_family.sql','utf8').replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS'));
+const DB={prepare(query){return{bind(...args){let stmt=sql.prepare(query);return{first:()=>stmt.get(...args),run:()=>({meta:stmt.run(...args)})}}}}};
+createServer(async(req,res)=>{try{let chunks=[];for await(const c of req)chunks.push(c);let request=new Request('http://localhost'+req.url,{method:req.method,headers:req.headers,body:req.method==='POST'?Buffer.concat(chunks):undefined});let out=await worker.fetch(request,{DB});res.writeHead(out.status,Object.fromEntries(out.headers));res.end(await out.text())}catch{res.writeHead(500);res.end()}}).listen(4177,'127.0.0.1',()=>console.log('Haru Daybook: http://127.0.0.1:4177'));
+

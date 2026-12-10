@@ -1,0 +1,6 @@
+{
+  "name": "하루공책",
+  "description": "엄마와 아이가 함께 쓰는 가족 공부 시간 기록·뽀모도로·하루 일기 공책",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
